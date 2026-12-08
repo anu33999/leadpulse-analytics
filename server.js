@@ -20,7 +20,8 @@ const PORT = Number(process.env.PORT) || 4180;
 const PUBLIC = path.join(__dirname, 'public');
 
 const t0 = Date.now();
-const leads = generate({ now: Date.now() }).map(A.enrich);
+const feedUrl = process.env.LEADS_API_URL;
+let leads = feedUrl ? [] : generate({ now: Date.now() }).map(A.enrich);
 let ingested = 0;
 const db = store.load();
 console.log(`Generated ${leads.length.toLocaleString()} dummy leads in ${Date.now() - t0}ms${pg.enabled ? ' · Postgres enabled' : ''}`);
@@ -36,14 +37,44 @@ function mergeLead(lead) {
   byId.clear(); leads.forEach((l, j) => byId.set(l.id, j));
 }
 async function syncFromDb(force = false) {
+  if (pg.enabled) await store.hydrate();
+  if (feedUrl) return syncFeed();
   if (!pg.enabled) return;
-  await store.hydrate();
   if (!force && Date.now() - lastLeadSync < 15e3) return;
   lastLeadSync = Date.now();
   const { rows, cursor } = await pg.leadsSince(leadCursor);
   leadCursor = cursor;
   for (const r of rows) mergeLead(A.enrich(normalizeLead(r, 0)));
   if (rows.length) console.log(`[db] synced ${rows.length} lead(s)`);
+}
+
+let pendingFeed;
+async function refreshFeed() {
+  const headers = { Accept: 'application/json' };
+  if (process.env.LEADS_API_TOKEN) headers.Authorization = 'Bearer ' + process.env.LEADS_API_TOKEN;
+  const response = await fetch(feedUrl, { headers, redirect: 'error', signal: AbortSignal.timeout(8000) });
+  if (!response.ok) throw new Error('Upstream request failed');
+  const payload = await response.json();
+  const rows = Array.isArray(payload) ? payload : payload?.leads;
+  if (!Array.isArray(rows)) throw new Error('Expected a lead snapshot');
+  const ids = new Set();
+  const snapshot = rows.map(row => {
+    if (!row?.id || ids.has(String(row.id)) || !(Number(row.t) > 0 || Number.isFinite(Date.parse(row.createdAt)))) {
+      throw new Error('Expected unique lead IDs and valid creation timestamps');
+    }
+    ids.add(String(row.id));
+    return A.enrich(normalizeLead(row, 0));
+  });
+  leads = snapshot.sort((a, b) => a.t - b.t);
+  lastLeadSync = Date.now();
+}
+
+async function syncFeed() {
+  if (Date.now() - lastLeadSync < 15000) return;
+  pendingFeed ??= refreshFeed().catch(() => {
+    throw new HttpError(503, 'Could not refresh the lead database API. Check its connection and response format.');
+  }).finally(() => { pendingFeed = null; });
+  await pendingFeed;
 }
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.ico': 'image/x-icon' };
@@ -93,8 +124,7 @@ function resolveShare(sp, req) {
   const seg = link.segmentId ? db.segments.find((s) => s.id === link.segmentId) : null;
   return { link, lockedFilters: seg ? seg.filters : [] };
 }
-let currentReq = null;
-const ownerOnly = (share) => { if (share) throw new HttpError(403, 'Shared links are read-only'); requireAdmin(currentReq); };
+const ownerOnly = (share, req) => { if (share) throw new HttpError(403, 'Shared links are read-only'); requireAdmin(req); };
 
 function insertSorted(lead) {
   let i = leads.length;
@@ -138,15 +168,15 @@ function serveStatic(res, pathname) {
 }
 
 async function route(req, res, u) {
-  currentReq = req;
   const sp = u.searchParams;
   const p = u.pathname;
   const m = req.method;
+  if (feedUrl && p === '/api/events') throw new HttpError(405, 'Update leads through the configured source API');
+  if (p.startsWith('/api/')) await syncFromDb();
   const now = Date.now();
   const share = p.startsWith('/api/') ? resolveShare(sp, req) : null;
   const locked = share ? share.lockedFilters : [];
 
-  if (p.startsWith('/api/')) await syncFromDb();
   if (p === '/api/health') return send(res, 200, { ok: true, leads: leads.length, ingested, database: pg.enabled ? 'postgres' : 'none', uptimeSec: Math.round(process.uptime()) });
 
   if (p === '/api/config' && m === 'GET') {
@@ -155,6 +185,7 @@ async function route(req, res, u) {
       filterKeys: A.FILTER_KEYS, goals: K.GOALS, projects: K.PROJECTS.map((x) => x.name),
       funnels: K.FUNNELS.map((f) => ({ id: f.id, name: f.name, type: f.type })), metricDefs: K.METRIC_DEFS,
       share: share ? { name: share.link.name, lockedFilters: locked } : null,
+      leadSource: feedUrl ? 'api' : 'demo',
       adminRequired: Boolean(ADMIN_KEY),
     });
   }
@@ -171,7 +202,7 @@ async function route(req, res, u) {
   // ── segments ──
   if (p === '/api/segments' && m === 'GET') return send(res, 200, share ? [] : db.segments);
   if (p === '/api/segments' && m === 'POST') {
-    ownerOnly(share);
+    ownerOnly(share, req);
     const b = await readJson(req);
     const seg = { id: store.id(), name: text(b.name, 60) || 'Untitled segment', filters: cleanFilters(b.filters), createdAt: now };
     if (!seg.filters.length) throw new HttpError(400, 'A segment needs at least one filter');
@@ -180,7 +211,7 @@ async function route(req, res, u) {
   }
   let mm;
   if ((mm = /^\/api\/segments\/([\w-]+)$/.exec(p))) {
-    ownerOnly(share);
+    ownerOnly(share, req);
     const i = db.segments.findIndex((s) => s.id === mm[1]);
     if (i < 0) throw new HttpError(404, 'Segment not found');
     if (m === 'DELETE') { db.segments.splice(i, 1); await store.save(); return send(res, 204, ''); }
@@ -195,7 +226,7 @@ async function route(req, res, u) {
   // ── annotations ──
   if (p === '/api/annotations' && m === 'GET') return send(res, 200, db.annotations.slice().sort((a, b) => a.t - b.t));
   if (p === '/api/annotations' && m === 'POST') {
-    ownerOnly(share);
+    ownerOnly(share, req);
     const b = await readJson(req);
     const t = Number(b.t);
     if (!Number.isFinite(t)) throw new HttpError(400, 'Annotation needs a timestamp');
@@ -207,7 +238,7 @@ async function route(req, res, u) {
     return send(res, 201, a);
   }
   if ((mm = /^\/api\/annotations\/([\w-]+)$/.exec(p))) {
-    ownerOnly(share);
+    ownerOnly(share, req);
     const i = db.annotations.findIndex((a) => a.id === mm[1]);
     if (i < 0) throw new HttpError(404, 'Annotation not found');
     if (m === 'DELETE') { db.annotations.splice(i, 1); await store.save(); return send(res, 204, ''); }
@@ -215,9 +246,9 @@ async function route(req, res, u) {
   }
 
   // ── shared links ──
-  if (p === '/api/shared-links' && m === 'GET') { ownerOnly(share); return send(res, 200, db.sharedLinks.map(({ passwordHash, ...l }) => ({ ...l, hasPassword: Boolean(passwordHash) }))); }
+  if (p === '/api/shared-links' && m === 'GET') { ownerOnly(share, req); return send(res, 200, db.sharedLinks.map(({ passwordHash, ...l }) => ({ ...l, hasPassword: Boolean(passwordHash) }))); }
   if (p === '/api/shared-links' && m === 'POST') {
-    ownerOnly(share);
+    ownerOnly(share, req);
     const b = await readJson(req);
     if (b.segmentId && !db.segments.some((s) => s.id === b.segmentId)) throw new HttpError(400, 'Unknown segment');
     const link = { id: store.id(), name: text(b.name, 60) || 'Shared link', token: store.token(), segmentId: b.segmentId || null, passwordHash: b.password ? store.hashPassword(String(b.password)) : null, createdAt: now };
@@ -226,7 +257,7 @@ async function route(req, res, u) {
     return send(res, 201, { ...out, hasPassword: Boolean(passwordHash) });
   }
   if ((mm = /^\/api\/shared-links\/([\w-]+)$/.exec(p)) && m === 'DELETE') {
-    ownerOnly(share);
+    ownerOnly(share, req);
     const i = db.sharedLinks.findIndex((l) => l.id === mm[1]);
     if (i < 0) throw new HttpError(404, 'Shared link not found');
     db.sharedLinks.splice(i, 1); await store.save();
@@ -239,9 +270,9 @@ async function route(req, res, u) {
   }
 
   // ── settings: reports + alerts ──
-  if (p === '/api/settings' && m === 'GET') { ownerOnly(share); return send(res, 200, publicSettings()); }
+  if (p === '/api/settings' && m === 'GET') { ownerOnly(share, req); return send(res, 200, publicSettings()); }
   if (p === '/api/settings' && m === 'PUT') {
-    ownerOnly(share);
+    ownerOnly(share, req);
     const b = await readJson(req);
     const emails = (arr) => (Array.isArray(arr) ? arr.map((e) => text(e, 120)).filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)).slice(0, 50) : undefined);
     if (b.reports) {
@@ -264,11 +295,11 @@ async function route(req, res, u) {
     return send(res, 200, publicSettings());
   }
   if (p === '/api/reports/preview' && m === 'GET') {
-    ownerOnly(share);
+    ownerOnly(share, req);
     return send(res, 200, report.reportHtml(leads, sp.get('kind') === 'monthly' ? 'monthly' : 'weekly', now), 'text/html; charset=utf-8');
   }
   if (p === '/api/reports/send-test' && m === 'POST') {
-    ownerOnly(share);
+    ownerOnly(share, req);
     const b = await readJson(req);
     if (!db.reports.slackWebhook) throw new HttpError(400, 'Add a Slack webhook first. Email delivery needs SMTP, which is not configured yet.');
     await report.postSlack(db.reports.slackWebhook, report.reportText(leads, b.kind === 'monthly' ? 'monthly' : 'weekly', now));

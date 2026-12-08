@@ -1194,7 +1194,7 @@
     renderInsights(d);
     recent = d.recent;
     renderLeads();
-    $('#foot').innerHTML = `Showing ${fmt.int(d.kpis.leads.value)} of ${fmt.int(d.meta.totalLeadsInDb)} leads · ${esc(d.meta.label)} · ${d.meta.timezone} · <b>dummy data</b>. Step 2 pushes real events to <code>POST /api/events</code> · updated ${new Date(d.meta.generatedAt).toLocaleTimeString()} · press <kbd>?</kbd> for shortcuts`;
+    $('#foot').innerHTML = `Showing ${fmt.int(d.kpis.leads.value)} of ${fmt.int(d.meta.totalLeadsInDb)} leads · ${esc(d.meta.label)} · ${d.meta.timezone} · <b>${state.config?.leadSource === 'api' ? 'Live database API' : 'Demo data'}</b> · updated ${new Date(d.meta.generatedAt).toLocaleTimeString()} · press <kbd>?</kbd> for shortcuts`;
   }
 
   // ───────────────────────── events ─────────────────────────
@@ -1348,7 +1348,7 @@
     timers = [
       setInterval(pollRealtime, 15000),
       setInterval(loadAlerts, 120000),
-      setInterval(() => { if (!document.hidden && ['realtime', 'today'].includes(state.range.period)) load(); }, 30000),
+      setInterval(() => { if (!document.hidden && (state.config?.leadSource === 'api' || ['realtime', 'today'].includes(state.range.period))) load(); }, 30000),
     ];
   }
   init();

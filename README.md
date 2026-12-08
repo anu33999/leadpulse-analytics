@@ -151,3 +151,9 @@ Set these environment variables in Vercel (Project → Settings → Environment 
 Limits on Vercel's serverless platform:
 - Generated demo leads are rebuilt on cold start. Postgres persists ingested leads and saved settings across restarts when DATABASE_URL is configured.
 - The built-in weekly/monthly report scheduler only runs with `node server.js`. On Vercel, use a Vercel Cron job.
+
+## Live lead database API
+
+Set `LEADS_API_URL` in the server environment to an HTTPS endpoint returning a complete JSON snapshot as an array or as `{"leads":[...]}`. Each lead needs a unique string ID and either an ISO timestamp in `createdAt` or epoch milliseconds in `t`. Other fields follow the Step 2 lead format above. Set `LEADS_API_TOKEN` for bearer authentication and redeploy. Keep credentials server-side.
+
+When enabled, this endpoint supplies all dashboard leads. Each successful snapshot replaces the previous one, including deletions. Active dashboard views refresh every 30 seconds. The server reuses successful reads for 15 seconds per instance. A failed refresh returns HTTP 503. Neon continues to store dashboard settings. Leave the URL unset for the demo.
