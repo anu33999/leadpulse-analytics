@@ -66,7 +66,7 @@ The page also has period presets (Today → 12M), a compare toggle, filters stor
 
 Dashboard and Stats API filters use Plausible's format: `?f=is,source,99acres|MagicBricks&f=is_not,city,Pune`, and `"filters": [["is","city",["Pune"]]]` in the API.
 
-Settings, segments, notes and shared links are saved to `data/store.json`. Write endpoints only accept JSON, so other websites can't submit to them. Shared-link viewers are read-only. **There is no owner login yet.** Anyone who can reach the server can change settings, so put it behind auth before exposing it.
+With DATABASE_URL configured, Postgres stores settings, segments, notes and shared links. Local runs without a database use data/store.json for settings.
 
 ```bash
 curl -X POST http://localhost:4180/api/v2/query -H 'Content-Type: application/json' \
@@ -131,7 +131,7 @@ public/              index.html · styles.css · app.js (vanilla JS + Chart.js)
 
 ## Going to production
 
-1. **Storage.** Ingested events are kept in memory and lost on restart. Persist them to Postgres or ClickHouse, which is what Plausible uses, and rewrite `src/aggregate.js` as SQL. The response shape stays the same.
+1. **Storage.** The current Neon Postgres database is for demo use. Configure your production database when it is available.
 2. **Turn off dummy data.** Remove the `generate()` call in `server.js` once real events are flowing.
 3. **Auth.** Put the dashboard behind a login, and set `INGEST_TOKEN`.
 4. **Pricing.** Check the Gemini prices in `src/config.js` against Google's current list.
@@ -144,9 +144,10 @@ Set these environment variables in Vercel (Project → Settings → Environment 
 
 | Variable | Purpose |
 |---|---|
+| `DATABASE_URL` | Postgres connection string for the current environment. The demo uses Neon. |
 | `ADMIN_KEY` | Needed to change settings, segments, notes and shared links. The dashboard asks for it once per browser. |
 | `INGEST_TOKEN` | Step 2 must send this as `X-Ingest-Token` when posting to `/api/events` |
 
 Limits on Vercel's serverless platform:
-- Dummy data is regenerated on each cold start. Events sent to `/api/events` and saved settings live only in that instance's memory and `/tmp`, so they can disappear. Use a database (Postgres, or Vercel KV/Blob for settings) before relying on it.
+- Generated demo leads are rebuilt on cold start. Postgres persists ingested leads and saved settings across restarts when DATABASE_URL is configured.
 - The built-in weekly/monthly report scheduler only runs with `node server.js`. On Vercel, use a Vercel Cron job.
