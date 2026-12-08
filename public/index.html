@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LeadPulse Analytics</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+  <script>
+    try {
+      const q = new URLSearchParams(location.search);
+      const t = q.get('theme') || localStorage.getItem('lp-theme');
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+      if (q.get('embed') === 'true') document.documentElement.classList.add('embed');
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="currentColor"/></svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-name">LeadPulse</div>
+          <div class="brand-sub">Real-estate lead &amp; AI analytics</div>
+        </div>
+      </div>
+      <button class="icon-btn" id="navToggle" title="Main menu" aria-label="Open main menu"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2"/></svg></button>
+      <button class="project-btn" id="projectBtn" title="Switch project (0–9)">
+        <span class="project-dot"></span><span id="projectLabel">All projects</span>
+        <svg viewBox="0 0 24 24" width="14" height="14"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2" fill="none"/></svg>
+      </button>
+      <nav class="pipeline" aria-label="Automation pipeline">
+        <span class="step"><b>1</b> Lead capture</span>
+        <span class="arrow">→</span>
+        <span class="step"><b>2</b> AI automation <small>ChatbotX · Gemini</small></span>
+        <span class="arrow">→</span>
+        <span class="step active"><b>3</b> Analytics</span>
+      </nav>
+      <div class="actions">
+        <button class="live-pill" id="livePill" title="Open realtime view (R)">
+          <span class="dot"></span><span id="liveCount">–</span><span class="lbl-txt">&nbsp;live chats</span>
+        </button>
+        <button class="icon-btn owner-only" id="settingsBtn" title="Settings: shared links, reports, alerts" aria-label="Settings">
+          <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" stroke="currentColor" stroke-width="1.8" fill="none"/></svg>
+        </button>
+        <button class="icon-btn" id="themeBtn" title="Theme: system / light / dark" aria-label="Toggle theme"></button>
+      </div>
+    </div>
+  </header>
+
+  <aside class="sidenav" id="sidenav" aria-label="Main menu"></aside>
+  <div class="nav-scrim" id="navScrim" hidden></div>
+  <main class="wrap">
+    <div class="share-banner" id="shareBanner" hidden></div>
+
+    <div class="controls">
+      <div class="controls-left">
+        <h1 class="page-title" id="pageTitle">Lead performance</h1>
+        <div class="filters" id="filters"></div>
+      </div>
+      <div class="controls-right">
+        <div class="date-nav">
+          <button class="btn icon" id="prevPeriod" title="Previous period (←)" aria-label="Previous period">‹</button>
+          <button class="btn" id="dateBtn"><span id="dateLabel">Last 30 days</span> <svg viewBox="0 0 24 24" width="14" height="14"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>
+          <button class="btn icon" id="nextPeriod" title="Next period (→)" aria-label="Next period">›</button>
+        </div>
+        <button class="btn" id="compareBtn"><span id="compareLabel">vs previous period</span> <svg viewBox="0 0 24 24" width="14" height="14"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>
+        <button class="btn icon" id="optionsBtn" title="Options (I)" aria-label="Options">⋮</button>
+      </div>
+    </div>
+
+    <div id="alerts"></div>
+
+    <div id="app" class="loading">
+      <section class="card main-card anchor" id="sec-overview">
+        <div class="kpis" id="kpis"></div>
+        <div class="main-chart-head">
+          <div><span class="chart-title" id="mainTitle">Total leads</span> <span class="muted" id="mainSub"></span></div>
+          <div class="legend" id="mainLegend"></div>
+        </div>
+        <div class="chart-box main-chart"><canvas id="mainChart"></canvas></div>
+        <div class="chart-foot muted small"><span id="noteHint">Right-click the chart to add a note · ▲ markers are notes</span></div>
+      </section>
+
+      <section class="stat-row" id="secondary"></section>
+
+      <div class="grid-2 anchor" id="sec-sources">
+        <section class="card">
+          <div class="card-head"><h2>Lead sources</h2><div class="tabs" data-list="sources"></div></div>
+          <div class="list" id="list-sources"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Goal conversions</h2><span class="muted small">click a goal to filter</span></div>
+          <div class="list" id="goals"></div>
+        </section>
+      </div>
+
+      <section class="card anchor" id="sec-funnel" style="margin-top:16px">
+        <div class="card-head">
+          <h2>Funnel</h2>
+          <div class="funnel-head-right"><span class="muted small" id="funnelNote"></span><select class="select" id="funnelSelect" aria-label="Choose funnel"></select></div>
+        </div>
+        <div id="funnel" class="funnel"></div>
+      </section>
+
+      <h3 class="section-title anchor" id="sec-ai">AI vs Human <span>How the Gemini agent compares with your sales team</span></h3>
+      <div class="grid-3">
+        <section class="card">
+          <div class="card-head"><h2>Speed to lead</h2></div>
+          <div id="speed"></div>
+        </section>
+        <section class="card span-2">
+          <div class="card-head"><h2>First-response time distribution</h2><div class="legend" id="frtLegend"></div></div>
+          <div class="chart-box h220"><canvas id="frtChart"></canvas></div>
+        </section>
+      </div>
+      <div class="grid-2">
+        <section class="card">
+          <div class="card-head"><h2>Workload &amp; cost</h2></div>
+          <div id="workload"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Outcomes by handler</h2></div>
+          <div id="handlers"></div>
+        </section>
+      </div>
+
+      <h3 class="section-title anchor" id="sec-gemini">Gemini usage <span>Tokens, cost and where they go</span></h3>
+      <section class="stat-row" id="tokenStats"></section>
+      <div class="grid-3">
+        <section class="card span-2">
+          <div class="card-head"><h2>Tokens over time</h2><div class="legend" id="tokLegend"></div></div>
+          <div class="chart-box h260"><canvas id="tokChart"></canvas></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Monthly AI budget</h2><span class="muted small">account-wide</span></div>
+          <div id="budget"></div>
+        </section>
+      </div>
+      <div class="grid-2">
+        <section class="card">
+          <div class="card-head"><h2>Cost by feature</h2></div>
+          <div class="list" id="features"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Cost by model</h2></div>
+          <div id="models"></div>
+        </section>
+      </div>
+
+      <h3 class="section-title anchor" id="sec-demand">Demand <span>Where leads are and what they want</span></h3>
+      <div class="grid-2">
+        <section class="card">
+          <div class="card-head"><h2>Locations &amp; projects</h2><div class="tabs" data-list="locations"></div></div>
+          <div class="list" id="list-locations"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Property demand</h2><div class="tabs" data-list="property"></div></div>
+          <div class="list" id="list-property"></div>
+        </section>
+      </div>
+      <div class="grid-2">
+        <section class="card">
+          <div class="card-head"><h2>When leads arrive</h2><span class="muted small" id="tzNote"></span></div>
+          <div id="heatmap" class="heatmap"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Lead quality</h2><div class="legend" id="qualLegend"></div></div>
+          <div id="tempBar" class="temp-bar"></div>
+          <div class="chart-box h200"><canvas id="scoreChart"></canvas></div>
+        </section>
+      </div>
+
+      <h3 class="section-title anchor" id="sec-team">Team &amp; conversations</h3>
+      <div class="grid-3">
+        <section class="card span-2">
+          <div class="card-head"><h2>Agent leaderboard</h2><span class="muted small">human agents after AI handoff</span></div>
+          <div class="table-wrap"><table class="table" id="agents"></table></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Live activity</h2><span class="live-mini"><span class="dot"></span> realtime</span></div>
+          <div id="live" class="live-feed"></div>
+        </section>
+      </div>
+      <div class="grid-2">
+        <section class="card">
+          <div class="card-head"><h2>What leads ask about</h2><div class="tabs" data-list="topics"></div></div>
+          <div class="list" id="list-topics"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Why leads drop off</h2></div>
+          <div class="list" id="list-drop"></div>
+        </section>
+      </div>
+
+      <section class="card anchor" id="sec-leads" style="margin-top:16px">
+        <div class="card-head">
+          <h2>Recent leads</h2>
+          <input class="search" id="leadSearch" type="search" placeholder="Search name, city, source… ( / )" />
+        </div>
+        <div class="table-wrap leads-wrap"><table class="table leads-table" id="leads"></table></div>
+      </section>
+
+      <footer class="foot" id="foot"></footer>
+    </div>
+  </main>
+
+  <div class="tooltip" id="tip" role="tooltip"></div>
+  <div class="menu" id="menu" hidden></div>
+  <div class="modal-backdrop" id="modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head"><h2 id="modalTitle"></h2><button class="icon-btn" data-close aria-label="Close">✕</button></div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

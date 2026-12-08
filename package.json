@@ -1,0 +1,12 @@
+{
+  "name": "leadpulse-analytics",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Step 3 of the real-estate automation: analytics dashboard for leads, Gemini AI usage and AI-vs-human performance.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": { "node": ">=18" }
+}
