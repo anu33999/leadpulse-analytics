@@ -82,7 +82,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 class HttpError extends Error { constructor(status, msg, extra = {}) { super(msg); this.status = status; this.extra = extra; } }
 
 // ── Admin key: when ADMIN_KEY is set, anything that changes data needs X-Admin-Key ──
-const ADMIN_KEY = process.env.ADMIN_KEY || '';
+const ADMIN_KEY = feedUrl ? process.env.ADMIN_KEY || '' : '';
 function requireAdmin(req) {
   if (!ADMIN_KEY) return;
   const got = Buffer.from(String(req.headers['x-admin-key'] || ''));

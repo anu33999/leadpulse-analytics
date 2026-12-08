@@ -100,7 +100,7 @@
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (state.share?.password) headers['X-Share-Password'] = state.share.password;
     const adminKey = ls.get('lp-admin-key', '');
-    if (adminKey && !state.share) headers['X-Admin-Key'] = adminKey;
+    if (state.config?.adminRequired && adminKey && !state.share) headers['X-Admin-Key'] = adminKey;
     const res = await fetch(apiUrl(path, params ? new URLSearchParams(params) : undefined), { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
     if (res.status === 204) return null;
     const ct = res.headers.get('content-type') || '';

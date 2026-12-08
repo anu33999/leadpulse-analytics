@@ -145,7 +145,7 @@ Set these environment variables in Vercel (Project → Settings → Environment 
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | Postgres connection string for the current environment. The demo uses Neon. |
-| `ADMIN_KEY` | Needed to change settings, segments, notes and shared links. The dashboard asks for it once per browser. |
+| `ADMIN_KEY` | Protects dashboard editing when the live lead API is configured. In demo mode anyone with the dashboard URL can edit. |
 | `INGEST_TOKEN` | Step 2 must send this as `X-Ingest-Token` when posting to `/api/events` |
 
 Limits on Vercel's serverless platform:
