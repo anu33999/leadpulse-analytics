@@ -303,7 +303,9 @@ async function tick() {
     }
   } catch (e) { console.error('[scheduler]', e.message); }
 }
-module.exports = { handler };
+// Default export is the request handler, which Vercel's Node runtime auto-detects for server.js.
+module.exports = handler;
+module.exports.handler = handler;
 
 // Long-running mode (node server.js). On Vercel, api/index.js imports `handler` instead
 // and the scheduler is not started (use Vercel Cron for scheduled reports there).
