@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { DAY, startOfDay } = require('./time');
+const pg = require('./db');
 
 // Vercel's filesystem is read-only except /tmp (and /tmp is per-instance, not durable).
 const FILE = process.env.STORE_FILE || (process.env.VERCEL ? '/tmp/leadpulse-store.json' : path.join(__dirname, '..', 'data', 'store.json'));
@@ -44,20 +45,33 @@ function load(now = Date.now()) {
     for (const k of Object.keys(s)) if (data[k] == null) data[k] = s[k];
   } catch {
     data = seed(now);
-    save();
+    if (!pg.enabled) saveFile();
   }
   return data;
 }
 
 let timer = null;
+function saveFile() {
+  try {
+    fs.mkdirSync(path.dirname(FILE), { recursive: true });
+    fs.writeFileSync(FILE, JSON.stringify(data, null, 2));
+  } catch (e) { console.error('[store] could not persist:', e.message); }
+}
+// With a database: write-through (awaited by the caller, so serverless functions don't freeze mid-write).
 function save() {
+  if (pg.enabled) return pg.setKv('store', data);
   clearTimeout(timer);
-  timer = setTimeout(() => {
-    try {
-      fs.mkdirSync(path.dirname(FILE), { recursive: true });
-      fs.writeFileSync(FILE, JSON.stringify(data, null, 2));
-    } catch (e) { console.error('[store] could not persist:', e.message); }
-  }, 50);
+  timer = setTimeout(saveFile, 50);
+  return Promise.resolve();
+}
+// Pull the latest config from the database into the same in-memory object (other instances may have changed it).
+async function hydrate(now = Date.now()) {
+  load(now);
+  if (!pg.enabled) return data;
+  const remote = await pg.getKv('store');
+  if (remote) { for (const k of Object.keys(data)) delete data[k]; Object.assign(data, seed(now), remote); }
+  else await pg.setKv('store', data); // first run: persist the seed
+  return data;
 }
 
 // ── password hashing for shared links ──
@@ -74,4 +88,4 @@ function checkPassword(pw, stored) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-module.exports = { load, save, id, hashPassword, checkPassword, token: () => crypto.randomBytes(18).toString('base64url') };
+module.exports = { load, save, hydrate, id, hashPassword, checkPassword, token: () => crypto.randomBytes(18).toString('base64url') };

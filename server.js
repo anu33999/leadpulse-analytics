@@ -14,6 +14,7 @@ const T = require('./src/time');
 const store = require('./src/store');
 const report = require('./src/report');
 const config = require('./src/config');
+const pg = require('./src/db');
 
 const PORT = Number(process.env.PORT) || 4180;
 const PUBLIC = path.join(__dirname, 'public');
@@ -22,7 +23,28 @@ const t0 = Date.now();
 const leads = generate({ now: Date.now() }).map(A.enrich);
 let ingested = 0;
 const db = store.load();
-console.log(`Generated ${leads.length.toLocaleString()} dummy leads in ${Date.now() - t0}ms`);
+console.log(`Generated ${leads.length.toLocaleString()} dummy leads in ${Date.now() - t0}ms${pg.enabled ? ' · Postgres enabled' : ''}`);
+
+// ── Sync with Postgres: real leads from Step 2 replace/extend the dummy set; config is re-read per request ──
+let leadCursor = null;
+let lastLeadSync = 0;
+const byId = new Map(leads.map((l, i) => [l.id, i]));
+function mergeLead(lead) {
+  const i = byId.get(lead.id);
+  if (i != null) { leads.splice(i, 1); }
+  insertSorted(lead);
+  byId.clear(); leads.forEach((l, j) => byId.set(l.id, j));
+}
+async function syncFromDb(force = false) {
+  if (!pg.enabled) return;
+  await store.hydrate();
+  if (!force && Date.now() - lastLeadSync < 15e3) return;
+  lastLeadSync = Date.now();
+  const { rows, cursor } = await pg.leadsSince(leadCursor);
+  leadCursor = cursor;
+  for (const r of rows) mergeLead(A.enrich(normalizeLead(r, 0)));
+  if (rows.length) console.log(`[db] synced ${rows.length} lead(s)`);
+}
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.ico': 'image/x-icon' };
 
@@ -85,15 +107,15 @@ async function handleIngest(req, res) {
   const payload = await readJson(req);
   const items = Array.isArray(payload) ? payload : Array.isArray(payload.leads) ? payload.leads : [payload.lead || payload];
   const accepted = [];
-  for (const item of items) {
+  const batch = [];
+  for (const item of items.slice(0, 1000)) {
     if (!item || typeof item !== 'object') continue;
     const lead = A.enrich(normalizeLead(item, ++ingested));
-    const existing = leads.findIndex((l) => l.id === lead.id);
-    if (existing >= 0) leads.splice(existing, 1); // upsert: stage/token updates replace the record
-    insertSorted(lead);
-    accepted.push(lead.id);
+    batch.push(lead);
   }
-  send(res, 202, { accepted: accepted.length, ids: accepted });
+  await pg.upsertLeads(batch); // durable first, then visible
+  for (const lead of batch) { if (pg.enabled) mergeLead(lead); else { const i = leads.findIndex((l) => l.id === lead.id); if (i >= 0) leads.splice(i, 1); insertSorted(lead); } accepted.push(lead.id); }
+  send(res, 202, { accepted: accepted.length, ids: accepted, persisted: pg.enabled });
 }
 
 const cleanFilters = (fs_) => (Array.isArray(fs_) ? fs_ : [])
@@ -124,7 +146,8 @@ async function route(req, res, u) {
   const share = p.startsWith('/api/') ? resolveShare(sp, req) : null;
   const locked = share ? share.lockedFilters : [];
 
-  if (p === '/api/health') return send(res, 200, { ok: true, leads: leads.length, ingested, uptimeSec: Math.round(process.uptime()) });
+  if (p.startsWith('/api/')) await syncFromDb();
+  if (p === '/api/health') return send(res, 200, { ok: true, leads: leads.length, ingested, database: pg.enabled ? 'postgres' : 'none', uptimeSec: Math.round(process.uptime()) });
 
   if (p === '/api/config' && m === 'GET') {
     return send(res, 200, {
@@ -152,7 +175,7 @@ async function route(req, res, u) {
     const b = await readJson(req);
     const seg = { id: store.id(), name: text(b.name, 60) || 'Untitled segment', filters: cleanFilters(b.filters), createdAt: now };
     if (!seg.filters.length) throw new HttpError(400, 'A segment needs at least one filter');
-    db.segments.push(seg); store.save();
+    db.segments.push(seg); await store.save();
     return send(res, 201, seg);
   }
   let mm;
@@ -160,12 +183,12 @@ async function route(req, res, u) {
     ownerOnly(share);
     const i = db.segments.findIndex((s) => s.id === mm[1]);
     if (i < 0) throw new HttpError(404, 'Segment not found');
-    if (m === 'DELETE') { db.segments.splice(i, 1); store.save(); return send(res, 204, ''); }
+    if (m === 'DELETE') { db.segments.splice(i, 1); await store.save(); return send(res, 204, ''); }
     if (m === 'PUT') {
       const b = await readJson(req);
       if (b.name != null) db.segments[i].name = text(b.name, 60) || db.segments[i].name;
       if (b.filters) db.segments[i].filters = cleanFilters(b.filters);
-      store.save(); return send(res, 200, db.segments[i]);
+      await store.save(); return send(res, 200, db.segments[i]);
     }
   }
 
@@ -180,15 +203,15 @@ async function route(req, res, u) {
     if (!note) throw new HttpError(400, 'Annotation text is required');
     if (db.annotations.length >= 500) throw new HttpError(400, 'Annotation limit (500) reached');
     const a = { id: store.id(), t, text: note, createdAt: now };
-    db.annotations.push(a); store.save();
+    db.annotations.push(a); await store.save();
     return send(res, 201, a);
   }
   if ((mm = /^\/api\/annotations\/([\w-]+)$/.exec(p))) {
     ownerOnly(share);
     const i = db.annotations.findIndex((a) => a.id === mm[1]);
     if (i < 0) throw new HttpError(404, 'Annotation not found');
-    if (m === 'DELETE') { db.annotations.splice(i, 1); store.save(); return send(res, 204, ''); }
-    if (m === 'PUT') { const b = await readJson(req); db.annotations[i].text = text(b.text, 255) || db.annotations[i].text; store.save(); return send(res, 200, db.annotations[i]); }
+    if (m === 'DELETE') { db.annotations.splice(i, 1); await store.save(); return send(res, 204, ''); }
+    if (m === 'PUT') { const b = await readJson(req); db.annotations[i].text = text(b.text, 255) || db.annotations[i].text; await store.save(); return send(res, 200, db.annotations[i]); }
   }
 
   // ── shared links ──
@@ -198,7 +221,7 @@ async function route(req, res, u) {
     const b = await readJson(req);
     if (b.segmentId && !db.segments.some((s) => s.id === b.segmentId)) throw new HttpError(400, 'Unknown segment');
     const link = { id: store.id(), name: text(b.name, 60) || 'Shared link', token: store.token(), segmentId: b.segmentId || null, passwordHash: b.password ? store.hashPassword(String(b.password)) : null, createdAt: now };
-    db.sharedLinks.push(link); store.save();
+    db.sharedLinks.push(link); await store.save();
     const { passwordHash, ...out } = link;
     return send(res, 201, { ...out, hasPassword: Boolean(passwordHash) });
   }
@@ -206,7 +229,7 @@ async function route(req, res, u) {
     ownerOnly(share);
     const i = db.sharedLinks.findIndex((l) => l.id === mm[1]);
     if (i < 0) throw new HttpError(404, 'Shared link not found');
-    db.sharedLinks.splice(i, 1); store.save();
+    db.sharedLinks.splice(i, 1); await store.save();
     return send(res, 204, '');
   }
   if ((mm = /^\/api\/share-info\/([\w-]+)$/.exec(p)) && m === 'GET') {
@@ -237,7 +260,7 @@ async function route(req, res, u) {
       for (const k of ['leadSpikePerHour', 'leadDrop12h', 'aiFrtMaxSec', 'dailyCostMaxUsd']) if (al[k] != null && Number.isFinite(+al[k]) && +al[k] >= 0) db.alerts[k] = +al[k];
       if (emails(al.recipients)) db.alerts.recipients = emails(al.recipients);
     }
-    store.save();
+    await store.save();
     return send(res, 200, publicSettings());
   }
   if (p === '/api/reports/preview' && m === 'GET') {
@@ -292,8 +315,8 @@ async function tick() {
     if (r.recipients.length) console.log(`[reports] ${kind} report due for ${r.recipients.length} email recipient(s) – configure SMTP to deliver`);
   };
   try {
-    if (r.weekly && d.getUTCDay() === 1 && hour >= 9 && r.lastWeeklySent !== today) { await deliver('weekly'); r.lastWeeklySent = today; store.save(); }
-    if (r.monthly && d.getUTCDate() === 1 && hour >= 9 && r.lastMonthlySent !== today) { await deliver('monthly'); r.lastMonthlySent = today; store.save(); }
+    if (r.weekly && d.getUTCDay() === 1 && hour >= 9 && r.lastWeeklySent !== today) { await deliver('weekly'); r.lastWeeklySent = today; await store.save(); }
+    if (r.monthly && d.getUTCDate() === 1 && hour >= 9 && r.lastMonthlySent !== today) { await deliver('monthly'); r.lastMonthlySent = today; await store.save(); }
     if (r.slackWebhook) {
       for (const a of A.evaluateAlerts(leads, db.alerts, now)) {
         if (now - (alertLastSent[a.id] || 0) < 12 * T.HOUR) continue; // at most twice a day per alert
