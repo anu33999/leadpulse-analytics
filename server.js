@@ -307,7 +307,7 @@ async function tick() {
 module.exports = handler;
 module.exports.handler = handler;
 
-// Long-running mode (node server.js). On Vercel, api/index.js imports `handler` instead
+// Long-running mode (node server.js). On Vercel the exported `handler` is invoked per request
 // and the scheduler is not started (use Vercel Cron for scheduled reports there).
 if (require.main === module) {
   setInterval(tick, 10 * 60e3).unref();

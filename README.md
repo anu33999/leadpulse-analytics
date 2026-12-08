@@ -138,7 +138,7 @@ public/              index.html · styles.css · app.js (vanilla JS + Chart.js)
 
 ## Deploying to Vercel
 
-The repo deploys to Vercel as-is. `public/` is served as static files, and `api/index.js` runs the same router as `server.js` as a serverless function (`vercel.json` sends `/api/*` and `/share/*` to it).
+The repo deploys to Vercel as-is. Vercel detects `server.js` and runs its exported request handler as a Node function. That handler serves the API, `/share/*` and the static files in `public/`.
 
 Set these environment variables in Vercel (Project → Settings → Environment Variables):
 
