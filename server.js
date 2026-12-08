@@ -15,12 +15,13 @@ const store = require('./src/store');
 const report = require('./src/report');
 const config = require('./src/config');
 const pg = require('./src/db');
+const chatbotx = require('./src/chatbotx');
 
 const PORT = Number(process.env.PORT) || 4180;
 const PUBLIC = path.join(__dirname, 'public');
 
 const t0 = Date.now();
-const feedUrl = process.env.LEADS_API_URL;
+const feedUrl = process.env.LEADS_API_URL || (chatbotx.enabled ? 'chatbotx' : '');
 let leads = feedUrl ? [] : generate({ now: Date.now() }).map(A.enrich);
 let ingested = 0;
 const db = store.load();
@@ -50,6 +51,12 @@ async function syncFromDb(force = false) {
 
 let pendingFeed;
 async function refreshFeed() {
+  if (chatbotx.enabled && feedUrl === 'chatbotx') {
+    const snapshot = (await chatbotx.fetchLeads()).map(row => A.enrich(normalizeLead(row, 0)));
+    leads = snapshot.sort((a, b) => a.t - b.t);
+    lastLeadSync = Date.now();
+    return;
+  }
   const headers = { Accept: 'application/json' };
   if (process.env.LEADS_API_TOKEN) headers.Authorization = 'Bearer ' + process.env.LEADS_API_TOKEN;
   const response = await fetch(feedUrl, { headers, redirect: 'error', signal: AbortSignal.timeout(8000) });
@@ -70,7 +77,7 @@ async function refreshFeed() {
 }
 
 async function syncFeed() {
-  if (Date.now() - lastLeadSync < 15000) return;
+  if (Date.now() - lastLeadSync < 10000) return;
   pendingFeed ??= refreshFeed().catch(() => {
     throw new HttpError(503, 'Could not refresh the lead database API. Check its connection and response format.');
   }).finally(() => { pendingFeed = null; });
